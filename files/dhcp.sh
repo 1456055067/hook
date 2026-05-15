@@ -21,11 +21,26 @@ run_dhcp_client() {
 		al="e*.*"
 	fi
 
+	# ipfamily=<4|6|any> from kernel cmdline selects which address
+	# family dhcpcd waits for before completing. Default is v4 so
+	# existing single-stack v4 deployments behave exactly as before.
+	# v6-only sites set ipfamily=6 from Smee's iPXE script; dual-stack
+	# sites can set ipfamily=any to proceed as soon as either family
+	# succeeds.
+	ipfamily=$(sed -n 's/.* ipfamily=\([46a-z]*\).*/\1/p' /proc/cmdline)
+	case "$ipfamily" in
+		6)   waitip_args="--waitip 6" ;;
+		any) waitip_args="--waitip"   ;;
+		"")  waitip_args="--waitip 4" ;;  # default — preserve old behavior
+		*)   waitip_args="--waitip 4" ;;  # unknown value, fall back safely
+	esac
+
 	if [ "$one_shot" = "true" ]; then
 		# always return true for the one shot dhcp call so it doesn't block Hook from starting up.
 		# the --nobackground is not used here because when it is used, dhcpcd doesn't honor the --timeout option
 		# and waits indefinitely for a response. For one shot, we want to timeout after the 30 second default.
-		/sbin/dhcpcd -f /dhcpcd.conf --allowinterfaces "${al}" -1 || true
+		# shellcheck disable=SC2086
+		/sbin/dhcpcd -f /dhcpcd.conf --allowinterfaces "${al}" ${waitip_args} -1 || true
 
 		# use busybox's ntpd to set the time after getting an IP address; don't fail
 		echo "sleep 1 second before calling ntpd; date: '$(date)'" && sleep 1
@@ -50,7 +65,8 @@ run_dhcp_client() {
 			echo "ntpd call succeeded; date is now: '$(date)'"
 		fi
 	else
-		/sbin/dhcpcd --nobackground -f /dhcpcd.conf --allowinterfaces "${al}"
+		# shellcheck disable=SC2086
+		/sbin/dhcpcd --nobackground -f /dhcpcd.conf --allowinterfaces "${al}" ${waitip_args}
 	fi
 
 }
